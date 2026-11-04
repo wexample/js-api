@@ -213,7 +213,10 @@ const AbstractFormMixin = {
     applyApiValidationFromResponse(response: unknown): void {
       const safeResponse =
         response && typeof response === 'object'
-          ? (response as { data?: { summary?: ApiValidationSummary }; form?: { errors?: { form?: string[]; fields?: Record<string, string[]> } } })
+          ? (response as {
+              data?: { summary?: ApiValidationSummary };
+              form?: { errors?: { form?: string[]; fields?: Record<string, string[]> } };
+            })
           : {};
 
       // A form of the server answers as the json-schema norm says
@@ -250,7 +253,9 @@ const AbstractFormMixin = {
 
     responseHasValidationError(response: unknown): boolean {
       const safeResponse =
-        response && typeof response === 'object' ? (response as ApiValidationResponse & { ok?: boolean; form?: { errors?: object } }) : {};
+        response && typeof response === 'object'
+          ? (response as ApiValidationResponse & { ok?: boolean; form?: { errors?: object } })
+          : {};
 
       // A form of the server refusing what was sent (form_submit_response.json).
       if (safeResponse?.ok === false && safeResponse?.form?.errors) {
