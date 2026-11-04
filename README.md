@@ -1,5 +1,5 @@
 # @wexample/js-api
 
-Version: 8.0.10
+Version: 9.0.0
 
 ## Table of Contents
