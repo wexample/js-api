@@ -213,11 +213,22 @@ const AbstractFormMixin = {
     applyApiValidationFromResponse(response: unknown): void {
       const safeResponse =
         response && typeof response === 'object'
-          ? (response as { data?: { summary?: ApiValidationSummary } })
+          ? (response as { data?: { summary?: ApiValidationSummary }; form?: { errors?: { form?: string[]; fields?: Record<string, string[]> } } })
           : {};
-      const summary = safeResponse?.data?.summary;
 
-      (this as any).applyApiValidationSummary(summary);
+      // A form of the server answers as the json-schema norm says
+      // (`form_submit_response.json`): its errors under `form.errors`, the
+      // fields' by their full names — the names the fields were registered under.
+      if (safeResponse?.form?.errors) {
+        (this as any).applyApiValidationSummary({
+          global: safeResponse.form.errors.form ?? [],
+          fields: safeResponse.form.errors.fields ?? {},
+        });
+
+        return;
+      }
+
+      (this as any).applyApiValidationSummary(safeResponse?.data?.summary);
     },
 
     async extractApiErrorResponse(error: unknown): Promise<unknown | null> {
@@ -239,7 +250,12 @@ const AbstractFormMixin = {
 
     responseHasValidationError(response: unknown): boolean {
       const safeResponse =
-        response && typeof response === 'object' ? (response as ApiValidationResponse) : {};
+        response && typeof response === 'object' ? (response as ApiValidationResponse & { ok?: boolean; form?: { errors?: object } }) : {};
+
+      // A form of the server refusing what was sent (form_submit_response.json).
+      if (safeResponse?.ok === false && safeResponse?.form?.errors) {
+        return true;
+      }
 
       if (safeResponse?.type !== 'error') {
         return false;
