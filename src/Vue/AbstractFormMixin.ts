@@ -64,6 +64,10 @@ const AbstractFormMixin = {
       formErrors: [],
       fieldErrors: {},
       submitEndpoint: null as string | null,
+      // Sent through the api client, which prefixes the endpoint with the
+      // api's address; false for an endpoint of the page's own — sent to it
+      // as it stands, by fetch.
+      submitThroughApi: true,
     };
   },
 
@@ -86,6 +90,10 @@ const AbstractFormMixin = {
 
       let apiClient: ApiClientLike | null = null;
       try {
+        if (!(this as any).submitThroughApi) {
+          throw new Error('Sent as it stands.');
+        }
+
         const apiService = (this as any).app.getService('api') as any;
         if (typeof apiService.getClient === 'function') {
           apiClient = apiService.getClient() as ApiClientLike;
