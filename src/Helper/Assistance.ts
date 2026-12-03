@@ -95,7 +95,10 @@ export const assistanceWriteLines = async (
 ): Promise<void> => {
   const text = value ?? '';
   const lines = text.split('\n');
-  const delayMs = Math.min(options.delayMs ?? ASSISTANCE_LINE_DELAY_MS, ASSISTANCE_LINES_MAX_MS / lines.length);
+  const delayMs = Math.min(
+    options.delayMs ?? ASSISTANCE_LINE_DELAY_MS,
+    ASSISTANCE_LINES_MAX_MS / lines.length
+  );
   const { signal } = options;
 
   if (delayMs <= 0 || signal?.aborted || lines.length < 2) {
