@@ -2,10 +2,10 @@
 # yarn lockfile v1
 
 
-"@wexample/js-helpers@>=6.0.0":
-  version "6.0.0"
-  resolved "https://gitlab.wexample.com/api/v4/projects/248/packages/npm/@wexample/js-helpers/-/@wexample/js-helpers-6.0.0.tgz"
-  integrity sha1-7JROX5Mh9PpUYrAvgDm4ufz6Wnw=
+"@wexample/js-helpers@>=7.0.0":
+  version "7.0.0"
+  resolved "https://gitlab.wexample.com/api/v4/projects/248/packages/npm/@wexample/js-helpers/-/@wexample/js-helpers-7.0.0.tgz"
+  integrity sha1-G1a5FLHb3Tu1mwdLo7gTb3fjoyI=
 
 ky@^1.4.0:
   version "1.14.2"
