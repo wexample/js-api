@@ -75,3 +75,39 @@ export const assistanceWriteText = async (
 
   apply(text);
 };
+
+// The longest a text written a line at a time takes, whatever its length:
+// past it, the lines come faster.
+export const ASSISTANCE_LINES_MAX_MS = 1500;
+
+// Milliseconds between two lines of a long text — code, a template.
+export const ASSISTANCE_LINE_DELAY_MS = 12;
+
+/**
+ * Hands a long text over one line at a time: written a character at a time it
+ * would be a wait, at once it would not read as written. Same contract as
+ * `assistanceWriteText` — aborted, it lands on the whole value.
+ */
+export const assistanceWriteLines = async (
+  apply: (text: string) => void,
+  value: string,
+  options: AssistanceWriteOptions = {}
+): Promise<void> => {
+  const text = value ?? '';
+  const lines = text.split('\n');
+  const delayMs = Math.min(options.delayMs ?? ASSISTANCE_LINE_DELAY_MS, ASSISTANCE_LINES_MAX_MS / lines.length);
+  const { signal } = options;
+
+  if (delayMs <= 0 || signal?.aborted || lines.length < 2) {
+    apply(text);
+
+    return;
+  }
+
+  for (let count = 1; count < lines.length && !signal?.aborted; count++) {
+    apply(lines.slice(0, count).join('\n'));
+    await assistanceWait(delayMs, signal);
+  }
+
+  apply(text);
+};
