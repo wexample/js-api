@@ -47,6 +47,14 @@ type ApiClientAbsolutePostOptions = {
   url: string;
   options?: Options;
 };
+type ApiClientPatchOptions = {
+  path: string;
+  options?: Options;
+};
+type ApiClientAbsolutePatchOptions = {
+  url: string;
+  options?: Options;
+};
 type ApiClientDeleteOptions = {
   path: string;
   options?: Options;
@@ -261,6 +269,16 @@ export default abstract class AbstractApiClient {
 
   postAbsolute({ url, options }: ApiClientAbsolutePostOptions) {
     return this.absoluteClient.post(url, options);
+  }
+
+  // A change to part of what the path names — symfony-api's `update/{id}`,
+  // the body its update DTO. Not idempotent: never retried.
+  patch({ path, options }: ApiClientPatchOptions) {
+    return this.client.patch(this.normalizePath(path), options);
+  }
+
+  patchAbsolute({ url, options }: ApiClientAbsolutePatchOptions) {
+    return this.absoluteClient.patch(url, options);
   }
 
   delete({ path, options }: ApiClientDeleteOptions) {
