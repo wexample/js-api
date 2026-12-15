@@ -26,9 +26,19 @@ export type ApiClientOptions = Readonly<{
   retryDelay?: number;
   /** Minimum seconds between two requests of the same client. */
   rateLimitDelay?: number;
+  /**
+   * Seconds a read waits for data the remote says it is computing (a 202
+   * with a `Retry-After`, symfony-api's #[Computed]) — asked again each time
+   * it says, until it is there. Defaults to two minutes.
+   */
+  computingWait?: number;
 }>;
 
 const IDEMPOTENT_METHODS = ['get', 'put', 'head', 'delete', 'options', 'trace'];
+
+const READ_METHODS = ['GET', 'HEAD'];
+
+const COMPUTING_WAIT_DEFAULT = 120;
 
 type NoExtra<T, U extends T> = U & Record<Exclude<keyof U, keyof T>, never>;
 type ApiClientGetOptions = {
@@ -109,6 +119,7 @@ export default abstract class AbstractApiClient {
   protected defaultHeaders: Record<string, string>;
   protected onError?: (error: unknown, context?: ApiClientErrorContext) => void | Promise<void>;
   protected readonly rateLimitDelay: number;
+  protected readonly computingWait: number;
   private nextRequestAt = 0;
 
   protected constructor(options: ApiClientOptions = {}) {
@@ -117,6 +128,7 @@ export default abstract class AbstractApiClient {
     this.defaultHeaders = { ...(options.defaultHeaders ?? {}) };
     this.onError = options.onError;
     this.rateLimitDelay = options.rateLimitDelay ?? 0;
+    this.computingWait = options.computingWait ?? COMPUTING_WAIT_DEFAULT;
 
     const hooks = {
       beforeRequest: [
@@ -133,6 +145,9 @@ export default abstract class AbstractApiClient {
             headers.set('Authorization', `Bearer ${this.bearerToken}`);
           }
         },
+      ],
+      afterResponse: [
+        (request: Request, options: Options, response: Response) => this.awaitComputed(request, options, response),
       ],
       beforeError: [
         (async (error: unknown) => {
@@ -187,6 +202,44 @@ export default abstract class AbstractApiClient {
       ? ky.create({ ...clientOptions, prefixUrl: this.baseUrl.replace(/\/+$/, '') })
       : ky.create(clientOptions);
     this.absoluteClient = ky.create(clientOptions);
+  }
+
+  /**
+   * A read answered "being computed" (202 with a `Retry-After`): asked again
+   * once the remote says, the answer then the one the caller gets — each
+   * time it says so again, until `computingWait` seconds have passed. A
+   * request that takes long is no longer a request that fails: the remote
+   * computes behind its answer, the caller waits here rather than on an
+   * open connection. A write answered 202 was accepted: nothing to wait for.
+   */
+  protected async awaitComputed(request: Request, options: Options, response: Response): Promise<Response | undefined> {
+    const retryAfter = response.headers.get('Retry-After');
+
+    if (response.status !== 202 || retryAfter === null || !READ_METHODS.includes(request.method.toUpperCase())) {
+      return undefined;
+    }
+
+    const context = (options.context ?? {}) as { computingDeadline?: number };
+    const deadline = context.computingDeadline ?? Date.now() + this.computingWait * 1000;
+    const delay = Math.max(0, Number(retryAfter) || 0) * 1000;
+
+    if (Date.now() + delay > deadline) {
+      throw new ApiHttpError({
+        status: response.status,
+        statusText: response.statusText,
+        url: request.url,
+        method: request.method,
+        message: `Still being computed after ${this.computingWait}s: ${request.method} ${request.url}`,
+      });
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, delay));
+
+    return this.absoluteClient(request.url, {
+      method: request.method,
+      headers: request.headers,
+      context: { ...context, computingDeadline: deadline },
+    });
   }
 
   protected async shouldCaptureError(

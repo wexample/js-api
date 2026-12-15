@@ -4,7 +4,8 @@
   "name": "@wexample/js-api",
   "scripts": {
     "build": "tsc --noEmit",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "npm run build",
+    "test": "node --test tests/*.test.ts"
   },
   "devDependencies": {
     "typescript": "^5.9.3"
