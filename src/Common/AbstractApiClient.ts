@@ -47,6 +47,11 @@ const COMPUTED_ENTITY_HEADER = 'X-Computed-Entity';
 // What tells a computation's end: resolved once the entity named is updated
 // — the loader's live updates —, the wait then over; `signal` aborted when
 // the wait ends anyway, what it listens to let go.
+// What a client says of its traffic: each request it sends to the network —
+// a retry, a computation asked again, each its own —, as it leaves and as it
+// is answered or fails.
+export type RequestActivityListener = (event: { type: 'start' | 'end'; method: string; url: string }) => void;
+
 export type ComputingWatcher = (entity: { entityName: string; id: string }, signal: AbortSignal) => Promise<unknown>;
 
 type NoExtra<T, U extends T> = U & Record<Exclude<keyof U, keyof T>, never>;
@@ -131,6 +136,8 @@ export default abstract class AbstractApiClient {
   protected readonly computingWait: number;
 
   protected computingWatcher: ComputingWatcher | null = null;
+
+  protected activityListener: RequestActivityListener | null = null;
   private nextRequestAt = 0;
 
   protected constructor(options: ApiClientOptions = {}) {
@@ -194,6 +201,8 @@ export default abstract class AbstractApiClient {
     const retryDelay = options.retryDelay ?? 1;
     const clientOptions: Options = {
       hooks,
+      // Every request sent, told as it leaves and as it ends (`setActivityListener`).
+      fetch: (input: RequestInfo | URL, init?: RequestInit) => this.trackedFetch(input, init),
       retry: {
         limit: options.retries ?? 0,
         methods: IDEMPOTENT_METHODS,
@@ -265,6 +274,27 @@ export default abstract class AbstractApiClient {
       headers: request.headers,
       context: { ...context, computingDeadline: deadline },
     });
+  }
+
+  /** Who is told of each request sent and of its end — an indicator of the traffic. */
+  setActivityListener(listener: RequestActivityListener | null): void {
+    this.activityListener = listener;
+  }
+
+  protected async trackedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+    const request = input instanceof Request ? input : null;
+    const event = {
+      method: (init?.method ?? request?.method ?? 'GET').toUpperCase(),
+      url: request ? request.url : String(input),
+    };
+
+    this.activityListener?.({ type: 'start', ...event });
+
+    try {
+      return await globalThis.fetch(input, init);
+    } finally {
+      this.activityListener?.({ type: 'end', ...event });
+    }
   }
 
   /** What tells the end of a computation done elsewhere (`X-Computed-Entity`); none, the `Retry-After` alone. */

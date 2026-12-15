@@ -100,3 +100,17 @@ test('a read computed elsewhere is asked again as soon as its entity is told upd
   assert.ok(Date.now() - started < 1000, 'asked again when told, not after the Retry-After');
   assert.equal(signal?.aborted, true, 'what it listened to let go');
 });
+
+test('each request sent is told as it leaves and as it ends, a computation asked again its own', async () => {
+  serve([
+    { status: 202, retryAfter: '0' },
+    { status: 200, body: { data: 1 } },
+  ]);
+  const told: string[] = [];
+  const client = new Client();
+  client.setActivityListener(({ type, method }) => told.push(`${type} ${method}`));
+
+  await client.get({ path: 'http://api/traffic' }).json();
+
+  assert.deepEqual(told, ['start GET', 'end GET', 'start GET', 'end GET']);
+});
