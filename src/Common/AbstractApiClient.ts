@@ -50,9 +50,16 @@ const COMPUTED_ENTITY_HEADER = 'X-Computed-Entity';
 // What a client says of its traffic: each request it sends to the network —
 // a retry, a computation asked again, each its own —, as it leaves and as it
 // is answered or fails.
-export type RequestActivityListener = (event: { type: 'start' | 'end'; method: string; url: string }) => void;
+export type RequestActivityListener = (event: {
+  type: 'start' | 'end';
+  method: string;
+  url: string;
+}) => void;
 
-export type ComputingWatcher = (entity: { entityName: string; id: string }, signal: AbortSignal) => Promise<unknown>;
+export type ComputingWatcher = (
+  entity: { entityName: string; id: string },
+  signal: AbortSignal
+) => Promise<unknown>;
 
 type NoExtra<T, U extends T> = U & Record<Exclude<keyof U, keyof T>, never>;
 type ApiClientGetOptions = {
@@ -315,7 +322,10 @@ export default abstract class AbstractApiClient {
     return new Promise<void>((resolve) => {
       const timer = setTimeout(resolve, delay);
 
-      watcher?.({ entityName: entity!.slice(0, separator), id: entity!.slice(separator + 1) }, ended.signal)
+      watcher?.(
+        { entityName: entity!.slice(0, separator), id: entity!.slice(separator + 1) },
+        ended.signal
+      )
         .then(() => {
           clearTimeout(timer);
           resolve();

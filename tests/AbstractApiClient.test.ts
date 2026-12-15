@@ -15,7 +15,9 @@ class Client extends AbstractApiClient {
   }
 }
 
-function serve(answers: Array<{ status: number; retryAfter?: string; entity?: string; body?: unknown }>) {
+function serve(
+  answers: Array<{ status: number; retryAfter?: string; entity?: string; body?: unknown }>
+) {
   const asked: string[] = [];
 
   globalThis.fetch = (async (request: Request) => {
