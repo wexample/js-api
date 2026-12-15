@@ -40,6 +40,10 @@ const READ_METHODS = ['GET', 'HEAD'];
 
 const COMPUTING_WAIT_DEFAULT = 120;
 
+// Where a computation done elsewhere tells its end (symfony-api's
+// ComputedDataSubscriber): an event stream, listened to while waiting.
+const COMPUTED_WATCH_HEADER = 'X-Computed-Watch';
+
 type NoExtra<T, U extends T> = U & Record<Exclude<keyof U, keyof T>, never>;
 type ApiClientGetOptions = {
   path: string;
@@ -212,6 +216,11 @@ export default abstract class AbstractApiClient {
    * request that takes long is no longer a request that fails: the remote
    * computes behind its answer, the caller waits here rather than on an
    * open connection. A write answered 202 was accepted: nothing to wait for.
+   *
+   * Computed elsewhere, the answer may name the stream its end is told on
+   * (`X-Computed-Watch`, symfony-api): listened to while waiting, asked
+   * again as soon as anything is said there — the `Retry-After` then the
+   * most it waits.
    */
   protected async awaitComputed(
     request: Request,
@@ -242,12 +251,33 @@ export default abstract class AbstractApiClient {
       });
     }
 
-    await new Promise((resolve) => setTimeout(resolve, delay));
+    await this.waitComputed(delay, response.headers.get(COMPUTED_WATCH_HEADER));
 
     return this.absoluteClient(request.url, {
       method: request.method,
       headers: request.headers,
       context: { ...context, computingDeadline: deadline },
+    });
+  }
+
+  /**
+   * `delay` milliseconds, or less: until anything is said on `watch`, an
+   * event stream, when there is one and the place has `EventSource`.
+   */
+  protected waitComputed(delay: number, watch: string | null): Promise<void> {
+    return new Promise((resolve) => {
+      let stream: EventSource | null = null;
+      const done = () => {
+        clearTimeout(timer);
+        stream?.close();
+        resolve();
+      };
+      const timer = setTimeout(done, delay);
+
+      if (watch && typeof EventSource !== 'undefined') {
+        stream = new EventSource(watch, { withCredentials: true });
+        stream.onmessage = done;
+      }
     });
   }
 

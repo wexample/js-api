@@ -15,7 +15,7 @@ class Client extends AbstractApiClient {
   }
 }
 
-function serve(answers: Array<{ status: number; retryAfter?: string; body?: unknown }>) {
+function serve(answers: Array<{ status: number; retryAfter?: string; watch?: string; body?: unknown }>) {
   const asked: string[] = [];
 
   globalThis.fetch = (async (request: Request) => {
@@ -25,6 +25,9 @@ function serve(answers: Array<{ status: number; retryAfter?: string; body?: unkn
 
     if (answer.retryAfter !== undefined) {
       headers.set('Retry-After', answer.retryAfter);
+    }
+    if (answer.watch !== undefined) {
+      headers.set('X-Computed-Watch', answer.watch);
     }
 
     return new Response(JSON.stringify(answer.body ?? {}), { status: answer.status, headers });
@@ -73,4 +76,33 @@ test('waiting longer than the client may is given up, said as such', async () =>
       .json(),
     /Still being computed/
   );
+});
+
+test('a read computed elsewhere is asked again as soon as its stream tells its end', async () => {
+  const opened: string[] = [];
+  (globalThis as any).EventSource = class {
+    onmessage: (() => void) | null = null;
+    closed = false;
+
+    constructor(url: string) {
+      opened.push(url);
+      setTimeout(() => this.onmessage?.(), 10);
+    }
+
+    close() {
+      this.closed = true;
+    }
+  };
+  serve([
+    { status: 202, retryAfter: '30', watch: 'http://hub/.well-known/mercure?topic=done' },
+    { status: 200, body: { data: 'told' } },
+  ]);
+
+  const started = Date.now();
+  const answer = await new Client().get({ path: 'http://api/computed' }).json<{ data: string }>();
+
+  assert.equal(answer.data, 'told');
+  assert.deepEqual(opened, ['http://hub/.well-known/mercure?topic=done']);
+  assert.ok(Date.now() - started < 1000, 'asked again when told, not after the Retry-After');
+  delete (globalThis as any).EventSource;
 });
