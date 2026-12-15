@@ -147,7 +147,8 @@ export default abstract class AbstractApiClient {
         },
       ],
       afterResponse: [
-        (request: Request, options: Options, response: Response) => this.awaitComputed(request, options, response),
+        (request: Request, options: Options, response: Response) =>
+          this.awaitComputed(request, options, response),
       ],
       beforeError: [
         (async (error: unknown) => {
@@ -212,10 +213,18 @@ export default abstract class AbstractApiClient {
    * computes behind its answer, the caller waits here rather than on an
    * open connection. A write answered 202 was accepted: nothing to wait for.
    */
-  protected async awaitComputed(request: Request, options: Options, response: Response): Promise<Response | undefined> {
+  protected async awaitComputed(
+    request: Request,
+    options: Options,
+    response: Response
+  ): Promise<Response | undefined> {
     const retryAfter = response.headers.get('Retry-After');
 
-    if (response.status !== 202 || retryAfter === null || !READ_METHODS.includes(request.method.toUpperCase())) {
+    if (
+      response.status !== 202 ||
+      retryAfter === null ||
+      !READ_METHODS.includes(request.method.toUpperCase())
+    ) {
       return undefined;
     }
 

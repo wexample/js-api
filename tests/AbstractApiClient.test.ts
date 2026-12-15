@@ -34,8 +34,14 @@ function serve(answers: Array<{ status: number; retryAfter?: string; body?: unkn
 }
 
 test('a read being computed is asked again until it is there', async () => {
-  const asked = serve([{ status: 202, retryAfter: '0' }, { status: 202, retryAfter: '0' }, { status: 200, body: { data: 42 } }]);
-  const body = await new Client().get({ path: 'http://remote.test/_api/computed-data/fleet' }).json();
+  const asked = serve([
+    { status: 202, retryAfter: '0' },
+    { status: 202, retryAfter: '0' },
+    { status: 200, body: { data: 42 } },
+  ]);
+  const body = await new Client()
+    .get({ path: 'http://remote.test/_api/computed-data/fleet' })
+    .json();
 
   assert.deepEqual(body, { data: 42 });
   assert.equal(asked.length, 3);
@@ -52,7 +58,9 @@ test('a write answered 202 was accepted: nothing waited for', async () => {
 test('a 202 saying nothing of when is an answer like any other', async () => {
   const asked = serve([{ status: 202, body: { queued: true } }]);
 
-  assert.deepEqual(await new Client().get({ path: 'http://remote.test/_api/queue' }).json(), { queued: true });
+  assert.deepEqual(await new Client().get({ path: 'http://remote.test/_api/queue' }).json(), {
+    queued: true,
+  });
   assert.equal(asked.length, 1);
 });
 
@@ -60,7 +68,9 @@ test('waiting longer than the client may is given up, said as such', async () =>
   serve([{ status: 202, retryAfter: '5' }]);
 
   await assert.rejects(
-    new Client({ computingWait: 1 }).get({ path: 'http://remote.test/_api/computed-data/fleet' }).json(),
+    new Client({ computingWait: 1 })
+      .get({ path: 'http://remote.test/_api/computed-data/fleet' })
+      .json(),
     /Still being computed/
   );
 });
