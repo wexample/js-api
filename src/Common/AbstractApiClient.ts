@@ -40,9 +40,14 @@ const READ_METHODS = ['GET', 'HEAD'];
 
 const COMPUTING_WAIT_DEFAULT = 120;
 
-// Where a computation done elsewhere tells its end (symfony-api's
-// ComputedDataSubscriber): an event stream, listened to while waiting.
-const COMPUTED_WATCH_HEADER = 'X-Computed-Watch';
+// The entity a computation done elsewhere is written into (symfony-api's
+// ComputedDataSubscriber): `<entity-name>/<id>`, its updates telling its end.
+const COMPUTED_ENTITY_HEADER = 'X-Computed-Entity';
+
+// What tells a computation's end: resolved once the entity named is updated
+// — the loader's live updates —, the wait then over; `signal` aborted when
+// the wait ends anyway, what it listens to let go.
+export type ComputingWatcher = (entity: { entityName: string; id: string }, signal: AbortSignal) => Promise<unknown>;
 
 type NoExtra<T, U extends T> = U & Record<Exclude<keyof U, keyof T>, never>;
 type ApiClientGetOptions = {
@@ -124,6 +129,8 @@ export default abstract class AbstractApiClient {
   protected onError?: (error: unknown, context?: ApiClientErrorContext) => void | Promise<void>;
   protected readonly rateLimitDelay: number;
   protected readonly computingWait: number;
+
+  protected computingWatcher: ComputingWatcher | null = null;
   private nextRequestAt = 0;
 
   protected constructor(options: ApiClientOptions = {}) {
@@ -217,10 +224,10 @@ export default abstract class AbstractApiClient {
    * computes behind its answer, the caller waits here rather than on an
    * open connection. A write answered 202 was accepted: nothing to wait for.
    *
-   * Computed elsewhere, the answer may name the stream its end is told on
-   * (`X-Computed-Watch`, symfony-api): listened to while waiting, asked
-   * again as soon as anything is said there — the `Retry-After` then the
-   * most it waits.
+   * Computed elsewhere, the answer may name the entity it is computed into
+   * (`X-Computed-Entity`, symfony-api): with a `computingWatcher` — what the
+   * application listens to records with —, asked again as soon as it is
+   * updated, the `Retry-After` then the most it waits.
    */
   protected async awaitComputed(
     request: Request,
@@ -251,7 +258,7 @@ export default abstract class AbstractApiClient {
       });
     }
 
-    await this.waitComputed(delay, response.headers.get(COMPUTED_WATCH_HEADER));
+    await this.waitComputed(delay, response.headers.get(COMPUTED_ENTITY_HEADER));
 
     return this.absoluteClient(request.url, {
       method: request.method,
@@ -260,25 +267,33 @@ export default abstract class AbstractApiClient {
     });
   }
 
-  /**
-   * `delay` milliseconds, or less: until anything is said on `watch`, an
-   * event stream, when there is one and the place has `EventSource`.
-   */
-  protected waitComputed(delay: number, watch: string | null): Promise<void> {
-    return new Promise((resolve) => {
-      let stream: EventSource | null = null;
-      const done = () => {
-        clearTimeout(timer);
-        stream?.close();
-        resolve();
-      };
-      const timer = setTimeout(done, delay);
+  /** What tells the end of a computation done elsewhere (`X-Computed-Entity`); none, the `Retry-After` alone. */
+  setComputingWatcher(watcher: ComputingWatcher | null): void {
+    this.computingWatcher = watcher;
+  }
 
-      if (watch && typeof EventSource !== 'undefined') {
-        stream = new EventSource(watch, { withCredentials: true });
-        stream.onmessage = done;
-      }
-    });
+  /**
+   * `delay` milliseconds, or less: until the entity named (`<entity-name>/<id>`)
+   * is told updated, when there is one and a watcher to listen to it. A watcher
+   * failing only leaves the delay.
+   */
+  protected waitComputed(delay: number, entity: string | null): Promise<void> {
+    const separator = entity?.lastIndexOf('/') ?? -1;
+    const watcher = entity && separator > 0 ? this.computingWatcher : null;
+    const ended = new AbortController();
+
+    return new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, delay);
+
+      watcher?.({ entityName: entity!.slice(0, separator), id: entity!.slice(separator + 1) }, ended.signal)
+        .then(() => {
+          clearTimeout(timer);
+          resolve();
+        })
+        .catch(() => {
+          // Not heard: the delay is what is left.
+        });
+    }).finally(() => ended.abort());
   }
 
   protected async shouldCaptureError(

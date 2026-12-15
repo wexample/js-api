@@ -15,7 +15,7 @@ class Client extends AbstractApiClient {
   }
 }
 
-function serve(answers: Array<{ status: number; retryAfter?: string; watch?: string; body?: unknown }>) {
+function serve(answers: Array<{ status: number; retryAfter?: string; entity?: string; body?: unknown }>) {
   const asked: string[] = [];
 
   globalThis.fetch = (async (request: Request) => {
@@ -26,8 +26,8 @@ function serve(answers: Array<{ status: number; retryAfter?: string; watch?: str
     if (answer.retryAfter !== undefined) {
       headers.set('Retry-After', answer.retryAfter);
     }
-    if (answer.watch !== undefined) {
-      headers.set('X-Computed-Watch', answer.watch);
+    if (answer.entity !== undefined) {
+      headers.set('X-Computed-Entity', answer.entity);
     }
 
     return new Response(JSON.stringify(answer.body ?? {}), { status: answer.status, headers });
@@ -78,31 +78,25 @@ test('waiting longer than the client may is given up, said as such', async () =>
   );
 });
 
-test('a read computed elsewhere is asked again as soon as its stream tells its end', async () => {
-  const opened: string[] = [];
-  (globalThis as any).EventSource = class {
-    onmessage: (() => void) | null = null;
-    closed = false;
-
-    constructor(url: string) {
-      opened.push(url);
-      setTimeout(() => this.onmessage?.(), 10);
-    }
-
-    close() {
-      this.closed = true;
-    }
-  };
+test('a read computed elsewhere is asked again as soon as its entity is told updated', async () => {
+  const watched: Array<{ entityName: string; id: string }> = [];
   serve([
-    { status: 202, retryAfter: '30', watch: 'http://hub/.well-known/mercure?topic=done' },
+    { status: 202, retryAfter: '30', entity: 'strategy-simulation/01a2' },
     { status: 200, body: { data: 'told' } },
   ]);
+  const client = new Client();
+  let signal: AbortSignal | null = null;
+  client.setComputingWatcher(async (entity, ended) => {
+    watched.push(entity);
+    signal = ended;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  });
 
   const started = Date.now();
-  const answer = await new Client().get({ path: 'http://api/computed' }).json<{ data: string }>();
+  const answer = await client.get({ path: 'http://api/computed' }).json<{ data: string }>();
 
   assert.equal(answer.data, 'told');
-  assert.deepEqual(opened, ['http://hub/.well-known/mercure?topic=done']);
+  assert.deepEqual(watched, [{ entityName: 'strategy-simulation', id: '01a2' }]);
   assert.ok(Date.now() - started < 1000, 'asked again when told, not after the Retry-After');
-  delete (globalThis as any).EventSource;
+  assert.equal(signal?.aborted, true, 'what it listened to let go');
 });
